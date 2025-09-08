@@ -1,0 +1,178 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../models/user.dart';
+
+class UserManagementScreen extends StatefulWidget {
+  const UserManagementScreen({Key? key}) : super(key: key);
+
+  @override
+  State<UserManagementScreen> createState() => _UserManagementScreenState();
+}
+
+class _UserManagementScreenState extends State<UserManagementScreen> {
+  late Future<List<User>> _futureUsers;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureUsers = ApiService.getAllUsers();
+  }
+
+  void _refreshUserList() {
+    setState(() {
+      _futureUsers = ApiService.getAllUsers();
+    });
+  }
+
+  // Dialog for creating a new user
+  Future<void> _showCreateUserDialog() async {
+    final TextEditingController usernameController = TextEditingController();
+    final TextEditingController passwordController = TextEditingController();
+    String selectedRole = 'user';
+
+    await showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Create New User'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: usernameController,
+                decoration: const InputDecoration(labelText: 'Username'),
+              ),
+              TextField(
+                controller: passwordController,
+                decoration: const InputDecoration(labelText: 'Password'),
+                obscureText: true,
+              ),
+              DropdownButton<String>(
+                value: selectedRole,
+                onChanged: (String? newValue) {
+                  if (newValue != null) {
+                    selectedRole = newValue;
+                  }
+                },
+                items: <String>['user', 'admin'].map<DropdownMenuItem<String>>((String value) {
+                  return DropdownMenuItem<String>(
+                    value: value,
+                    child: Text(value),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            ElevatedButton(
+              child: const Text('Create'),
+              onPressed: () async {
+                try {
+                  await ApiService.createUser(usernameController.text, passwordController.text, selectedRole);
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                    _refreshUserList();
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                  }
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Admin Panel'),
+        centerTitle: true,
+        backgroundColor: Colors.blueAccent,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _refreshUserList,
+          ),
+        ],
+      ),
+      body: Center(
+        child: FutureBuilder<List<User>>(
+          future: _futureUsers,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const CircularProgressIndicator();
+            } else if (snapshot.hasError) {
+              return Text('Error: ${snapshot.error}');
+            } else if (!snapshot.hasData || snapshot.data!.isEmpty) {
+              return const Text('No users found.');
+            } else {
+              return ListView.builder(
+                itemCount: snapshot.data!.length,
+                itemBuilder: (context, index) {
+                  final user = snapshot.data![index];
+                  return Card(
+                    margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: user.status ? Colors.green[400] : Colors.red[400],
+                        child: Icon(user.role == 'admin' ? Icons.verified_user : Icons.person, color: Colors.white),
+                      ),
+                      title: Text(user.username, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text('Role: ${user.role}'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: Icon(user.status ? Icons.toggle_on : Icons.toggle_off, color: user.status ? Colors.green : Colors.grey, size: 36),
+                            onPressed: () async {
+                              try {
+                                await ApiService.updateUserStatus(user.username, !user.status);
+                                _refreshUserList();
+                              } catch (e) {
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                                }
+                              }
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () async {
+                              try {
+                                await ApiService.deleteUser(user.username);
+                                _refreshUserList();
+                              } catch (e) {
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            }
+          },
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _showCreateUserDialog,
+        backgroundColor: Colors.blueAccent,
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+    );
+  }
+}
+
